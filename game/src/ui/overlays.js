@@ -6,9 +6,13 @@
  */
 
 import { GAME_SUBTITLE, GAME_TITLE } from '../constants.js';
-import { DISTRICTS, getDistrictById } from '../data/districts.js';
+import { DISTRICTS, TOTAL_NEIGHBOURHOODS, getDistrictById } from '../data/districts.js';
 import { PAPER_FOLDS } from '../data/folds.js';
-import { DELIVERY_ROUTES } from '../data/routes.js';
+import {
+  DELIVERY_CONTRACT_LIST,
+  DELIVERY_FEATS,
+  DELIVERY_ROUTES,
+} from '../data/routes.js';
 import { WEATHER_PRESETS } from '../data/weather.js';
 import { isFoldUnlocked } from '../sim/mission-state.js';
 
@@ -38,7 +42,7 @@ export function createOverlayManager(rootEl, actions) {
     }
 
     if (mode === 'results' && mission.breakdown) {
-      rootEl.innerHTML = buildResultsMarkup(mission.breakdown, route, fold);
+      rootEl.innerHTML = buildResultsMarkup(mission.breakdown, route, fold, progress);
       bindResultsEvents();
       return;
     }
@@ -49,9 +53,11 @@ export function createOverlayManager(rootEl, actions) {
   function buildMenuMarkup(selectedRoute, selectedFold, selectedWeather, progress) {
     const districtRoutes = DELIVERY_ROUTES.filter((r) => r.districtId === activeDistrictId);
     const completedCount = progress.completedRoutes.length;
+    const featsCount = (progress.unlockedFeats || []).length;
     const activeDistrict = getDistrictById(activeDistrictId);
 
     const districtTabs = DISTRICTS.map((d) => {
+      const distTotal = DELIVERY_ROUTES.filter((r) => r.districtId === d.id).length;
       const doneInDist = DELIVERY_ROUTES.filter(
         (r) => r.districtId === d.id && progress.completedRoutes.includes(r.id),
       ).length;
@@ -60,7 +66,7 @@ export function createOverlayManager(rootEl, actions) {
         <button class="tab-btn ${activeClass}" data-district="${d.id}">
           <span class="tab-badge">${d.badge}</span>
           <span class="tab-title">${d.shortName}</span>
-          <span class="tab-count">${doneInDist}/3</span>
+          <span class="tab-count">${doneInDist}/${distTotal} • ${d.neighbourhoods.length} Areas</span>
         </button>`;
     }).join('');
 
@@ -68,16 +74,18 @@ export function createOverlayManager(rootEl, actions) {
       .map((r) => {
         const best = progress.bestScores[r.id];
         const activeClass = r.id === selectedRoute.id ? 'is-selected' : '';
+        const contractLabel = r.contract ? r.contract.shortLabel : '';
         return `
           <button class="route-card ${activeClass}" data-route="${r.id}">
             <div class="route-top">
               <span class="route-num">#${String(r.index).padStart(2, '0')}</span>
               <span class="route-name">${r.name}</span>
+              ${contractLabel ? `<span class="pill pill-contract">${contractLabel}</span>` : ''}
               <span class="pill pill-${r.difficulty.toLowerCase()}">${r.difficulty}</span>
             </div>
             <div class="route-meta">
-              <span>${r.bentoItem}</span>
-              <span>${r.rings.length} Rings • ${r.finishOnRunway ? 'Runway Land' : 'Ring Finish'} • Par ${r.parTime}s</span>
+              <span>${r.neighbourhood} • ${r.bentoItem}</span>
+              <span>${r.rings.length} Rings • ${r.finishOnRunway ? 'Runway' : 'Ring'} • Par ${r.parTime}s</span>
             </div>
             ${best ? `<div class="route-best">Best: ${best} pts</div>` : ''}
           </button>`;
@@ -88,20 +96,38 @@ export function createOverlayManager(rootEl, actions) {
       const unlocked = isFoldUnlocked(f, progress);
       const activeClass = f.id === selectedFold.id ? 'is-selected' : '';
       const lockClass = unlocked ? '' : 'is-locked';
+      const climbPct = Math.round((f.thermalGain - 1) * 100);
+      const climbLabel = climbPct >= 0 ? `+${climbPct}%` : `${climbPct}%`;
+      const windLabel = `${Math.round(f.windResistance * 100)}%`;
       return `
         <button class="fold-card ${activeClass} ${lockClass}" data-fold="${f.id}">
           <div class="fold-head">
             <span class="hanko-mini">${f.kanji}</span>
-            <div>
-              <div class="fold-name">${f.name}</div>
-              <div class="fold-sub">${unlocked ? f.tagline : `Unlock: Complete ${f.unlockRoutes} routes (click to test-fly)`}</div>
+            <div class="fold-title-wrap">
+              <div class="fold-name-row">
+                <span class="fold-name">${f.name}</span>
+                <span class="fold-spec">${f.specialty}</span>
+              </div>
+              <div class="fold-sub">${unlocked ? f.tagline : `Unlock at ${f.unlockRoutes} routes (click to test-fly)`}</div>
             </div>
           </div>
-          <div class="fold-bars">
-            <span>GLD <b>${f.stats.glide}</b></span>
-            <span>TRN <b>${f.stats.turn}</b></span>
-            <span>STB <b>${f.stats.stability}</b></span>
-            <span>SOUP <b>${f.stats.soup}</b></span>
+          <div class="fold-meters">
+            <div class="f-meter">
+              <span>GLIDE ${f.glideRatio.toFixed(1)}:1</span>
+              <div class="f-bar"><i style="width:${f.stats.glide}%"></i></div>
+            </div>
+            <div class="f-meter">
+              <span>WIND ${windLabel}</span>
+              <div class="f-bar"><i style="width:${f.stats.windRes}%"></i></div>
+            </div>
+            <div class="f-meter">
+              <span>CLIMB ${climbLabel}</span>
+              <div class="f-bar"><i style="width:${f.stats.climb}%"></i></div>
+            </div>
+            <div class="f-meter">
+              <span>SOUP ${f.stats.soup}</span>
+              <div class="f-bar"><i style="width:${f.stats.soup}%"></i></div>
+            </div>
           </div>
         </button>`;
     }).join('');
@@ -126,33 +152,34 @@ export function createOverlayManager(rootEl, actions) {
               </div>
             </div>
             <div class="content-summary">
-              <span class="stat-pill"><strong>4</strong> Districts</span>
-              <span class="stat-pill"><strong>12</strong> Delivery Routes</span>
-              <span class="stat-pill"><strong>5</strong> Paper-Plane Folds</span>
-              <span class="stat-pill"><strong>4</strong> Morning Winds</span>
-              <span class="stat-pill stat-done"><strong>${completedCount}/12</strong> Cleared</span>
+              <span class="stat-pill"><strong>${DISTRICTS.length}</strong> Districts (${TOTAL_NEIGHBOURHOODS} Areas)</span>
+              <span class="stat-pill"><strong>${DELIVERY_ROUTES.length}</strong> Routes</span>
+              <span class="stat-pill"><strong>${DELIVERY_CONTRACT_LIST.length}</strong> Contracts</span>
+              <span class="stat-pill"><strong>${PAPER_FOLDS.length}</strong> Folds</span>
+              <span class="stat-pill"><strong>${WEATHER_PRESETS.length}</strong> Winds</span>
+              <span class="stat-pill stat-done"><strong>${completedCount}/${DELIVERY_ROUTES.length}</strong> Cleared • <strong>${featsCount}/${DELIVERY_FEATS.length}</strong> Feats</span>
             </div>
           </header>
 
           <div class="menu-grid">
             <section class="menu-col">
-              <div class="section-label">SELECT DISTRICT &amp; DELIVERY ROUTE (12 TOTAL)</div>
+              <div class="section-label">SELECT DISTRICT &amp; DELIVERY ROUTE (${DELIVERY_ROUTES.length} ROUTES • ${TOTAL_NEIGHBOURHOODS} NEIGHBOURHOODS)</div>
               <div class="district-tabs">${districtTabs}</div>
               <div class="district-desc">${activeDistrict.description} — <em>Thermals: ${activeDistrict.thermalSource}</em></div>
               <div class="route-list">${routeCards}</div>
             </section>
 
             <section class="menu-col">
-              <div class="section-label">SELECT PAPER-PLANE FOLD (5 ORIGAMI FOLDS)</div>
+              <div class="section-label">SELECT PAPER-PLANE FOLD (${PAPER_FOLDS.length} ORIGAMI FOLDS — DISTINCT GLIDE / WIND / CLIMB)</div>
               <div class="fold-list">${foldCards}</div>
-              <div class="section-label weather-label">MORNING WIND &amp; THERMAL GUSTS</div>
+              <div class="section-label weather-label">MORNING WIND &amp; THERMAL FORECAST</div>
               <div class="weather-row">${weatherChips}</div>
             </section>
           </div>
 
           <footer class="menu-footer">
             <div class="controls-preview">
-              <strong>No Engine:</strong> Ride rising steam columns for altitude • Keep soup level • Arrows/WASD or Mouse to steer • Shift/Ctrl Trim/Flare
+              <strong>No Engine:</strong> Read color-coded steam columns (Light / Strong / Booming) • Arrows/WASD or Mouse • Shift/Ctrl Trim/Flare
             </div>
             <div class="footer-actions">
               <button class="btn-secondary" data-action="help">Controls &amp; Guide (H)</button>
@@ -163,16 +190,29 @@ export function createOverlayManager(rootEl, actions) {
       </div>`;
   }
 
-  function buildResultsMarkup(b, route, fold) {
+  function buildResultsMarkup(b, route, fold, progress) {
     const statusTitle = b.success ? 'DELIVERY COMPLETE!' : 'DELIVERY INTERRUPTED';
     const gradeClass = b.success ? `grade-${b.grade.toLowerCase()}` : 'grade-d';
+    const totalFeatsUnlocked = Math.max(
+      (progress?.unlockedFeats || []).length,
+      (b.newlyUnlockedFeats || []).length,
+    );
+    const featBadges =
+      b.newlyUnlockedFeats && b.newlyUnlockedFeats.length > 0
+        ? `<div class="feats-strip">
+             <span class="feats-label">FEATS EARNED (${totalFeatsUnlocked}/${DELIVERY_FEATS.length}):</span>
+             ${b.newlyUnlockedFeats.map((f) => `<span class="feat-chip">★ ${f.name}</span>`).join('')}
+           </div>`
+        : `<div class="feats-strip">
+             <span class="feats-label">PILOT FEATS UNLOCKED: ${totalFeatsUnlocked}/${DELIVERY_FEATS.length}</span>
+           </div>`;
 
     return `
       <div class="results-layer">
         <div class="results-card">
           <div class="results-head">
             <div>
-              <div class="results-kicker">${route.name.toUpperCase()} • ${fold.name.toUpperCase()}</div>
+              <div class="results-kicker">${route.name.toUpperCase()} • ${route.neighbourhood ? route.neighbourhood.toUpperCase() + ' • ' : ''}${fold.name.toUpperCase()}</div>
               <h2 class="results-title">${statusTitle}</h2>
               <div class="results-item">${b.success ? b.bentoItem : b.failReason}</div>
             </div>
@@ -184,15 +224,19 @@ export function createOverlayManager(rootEl, actions) {
 
           <div class="results-grid">
             <div class="res-row"><span>Vermilion Delivery Rings (${b.ringsCleared}/${b.totalRings})</span><strong>+${b.ringBonus}</strong></div>
-            <div class="res-row"><span>Bento Freshness Kept (${b.freshness}%)</span><strong>+${b.freshnessBonus}</strong></div>
-            <div class="res-row"><span>Miso Soup Integrity (${b.soup}%)</span><strong>+${b.soupBonus}</strong></div>
-            <div class="res-row"><span>Morning Speed Bonus (${b.elapsed.toFixed(1)}s / Par ${b.parTime}s)</span><strong>+${b.speedBonus}</strong></div>
-            <div class="res-row"><span>Rooftop Finish &amp; Landing Bonus</span><strong>+${b.landingBonus}</strong></div>
+            <div class="res-row"><span>Bento Freshness (${b.freshness}%) • Miso Soup (${b.soup}%)</span><strong>+${b.freshnessBonus + b.soupBonus}</strong></div>
+            <div class="res-row"><span>Speed Bonus (${b.elapsed.toFixed(1)}s / Par ${b.parTime}s) • Landing</span><strong>+${b.speedBonus + b.landingBonus}</strong></div>
+            <div class="res-row ${b.contractMet ? 'res-contract-met' : ''}">
+              <span>Contract: ${b.contractName} (${b.contractRequirement})</span>
+              <strong>${b.contractMet ? `MET +${b.contractBonus}` : 'MISSED'}</strong>
+            </div>
             <div class="res-row res-total"><span>TOTAL DELIVERY SCORE</span><strong>${b.total} pts</strong></div>
           </div>
 
+          ${featBadges}
+
           <div class="results-actions">
-            <button class="btn-secondary" data-action="menu">Route Menu</button>
+            <button class="btn-secondary" data-action="menu">Route Menu (36)</button>
             <button class="btn-secondary" data-action="retry">Fly Again (R)</button>
             ${b.success ? '<button class="btn-launch" data-action="next">Next Route ▶</button>' : ''}
           </div>

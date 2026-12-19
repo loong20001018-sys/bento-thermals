@@ -7,31 +7,36 @@
 
 import { PALETTE } from '../constants.js';
 import { clamp, projectPoint } from '../math3d.js';
-import { getThermalCenterAtY } from '../world/thermals.js';
+import { getThermalCenterAtY, getThermalTier } from '../world/thermals.js';
 
 /**
- * Renders translucent wind-leaned steam thermal columns and rising particles.
+ * Renders translucent wind-leaned steam thermal columns with strength-coded
+ * color/height preview, rising updraft arrows, and lift forecast tags.
  */
-export function renderSteamThermals(ctx, cam, thermals, wind, timeSec) {
+export function renderSteamThermals(ctx, cam, thermals, wind, weather, timeSec) {
   const visible = [];
+  const thermalMult = weather?.thermalMult || 1.0;
 
   for (let i = 0; i < thermals.length; i++) {
     const t = thermals[i];
     const midY = t.baseY + t.height * 0.4;
     const midC = getThermalCenterAtY(t, midY, wind);
     const p = projectPoint(cam, { x: midC.x, y: midY, z: midC.z });
-    if (!p || p.z > 880 || p.x < -220 || p.x > cam.width + 220) continue;
+    if (!p || p.z > 900 || p.x < -220 || p.x > cam.width + 220) continue;
     visible.push({ t, depth: p.z });
   }
 
   visible.sort((a, b) => b.depth - a.depth);
 
   for (let i = 0; i < visible.length; i++) {
-    drawSingleThermal(ctx, cam, visible[i].t, wind, timeSec);
+    drawSingleThermal(ctx, cam, visible[i].t, visible[i].depth, wind, thermalMult, timeSec);
   }
 }
 
-function drawSingleThermal(ctx, cam, t, wind, timeSec) {
+function drawSingleThermal(ctx, cam, t, depth, wind, thermalMult, timeSec) {
+  const effStrength = t.strength * thermalMult;
+  const tier = getThermalTier(effStrength);
+  const [cr, cg, cb] = tier.coreRgba;
   const slices = 7;
   const points = [];
 
@@ -41,22 +46,23 @@ function drawSingleThermal(ctx, cam, t, wind, timeSec) {
     const c = getThermalCenterAtY(t, y, wind);
     const p = projectPoint(cam, { x: c.x, y, z: c.z });
     if (!p) continue;
-    const radWorld = t.radius * (0.46 + frac * 0.42);
-    const radPx = clamp(p.scale * radWorld, 6, 150);
+    const radWorld = t.radius * (0.46 + frac * 0.44);
+    const radPx = clamp(p.scale * radWorld, 6, 154);
     points.push({ p, radPx, frac, y, c });
   }
 
   if (points.length < 2) return;
 
-  // 1. Translucent billowing steam column ribbon
+  // 1. Translucent billowing steam column ribbon tinted by lift strength tier
   ctx.save();
+  const baseAlpha = tier.tier === 'booming' ? 0.28 : tier.tier === 'strong' ? 0.23 : 0.17;
   for (let s = 0; s < points.length - 1; s++) {
     const a = points[s];
     const b = points[s + 1];
-    const alpha = (1 - Math.abs(a.frac - 0.45) * 1.15) * (t.isRouteThermal ? 0.25 : 0.19);
+    const alpha = (1 - Math.abs(a.frac - 0.45) * 1.12) * (t.isRouteThermal ? baseAlpha + 0.04 : baseAlpha);
     if (alpha <= 0.02) continue;
 
-    ctx.fillStyle = `rgba(255, 252, 244, ${alpha.toFixed(3)})`;
+    ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${alpha.toFixed(3)})`;
     ctx.beginPath();
     ctx.moveTo(a.p.x - a.radPx * 0.72, a.p.y);
     ctx.lineTo(b.p.x - b.radPx * 0.72, b.p.y);
@@ -67,9 +73,9 @@ function drawSingleThermal(ctx, cam, t, wind, timeSec) {
   }
 
   // 2. Rising translucent steam puffs & swirling updraft rings
-  const puffCount = 10;
+  const puffCount = tier.tier === 'booming' ? 11 : 9;
   for (let k = 0; k < puffCount; k++) {
-    const cycle = (timeSec * 0.26 + k / puffCount) % 1;
+    const cycle = (timeSec * (0.24 + effStrength * 0.008) + k / puffCount) % 1;
     const y = t.baseY + cycle * t.height;
     const c = getThermalCenterAtY(t, y, wind);
     const swirlAng = cycle * Math.PI * 4.5 + k * 1.7;
@@ -82,7 +88,7 @@ function drawSingleThermal(ctx, cam, t, wind, timeSec) {
     const fade = Math.sin(cycle * Math.PI);
     const puffR = clamp(proj.scale * (5.5 + cycle * 9.5), 3, 62);
     const grad = ctx.createRadialGradient(proj.x, proj.y, puffR * 0.1, proj.x, proj.y, puffR);
-    grad.addColorStop(0, `rgba(255, 253, 248, ${(0.52 * fade).toFixed(3)})`);
+    grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${(0.52 * fade).toFixed(3)})`);
     grad.addColorStop(0.55, `rgba(255, 246, 232, ${(0.24 * fade).toFixed(3)})`);
     grad.addColorStop(1, 'rgba(255, 246, 232, 0)');
 
@@ -92,25 +98,50 @@ function drawSingleThermal(ctx, cam, t, wind, timeSec) {
     ctx.fill();
   }
 
-  // 3. Subtle upward rising updraft streaks for instant gameplay readability
-  for (let r = 0; r < 4; r++) {
-    const cycle = (timeSec * 0.52 + r * 0.25) % 1;
-    const y0 = t.baseY + cycle * t.height * 0.85;
-    const y1 = y0 + 18;
-    const c0 = getThermalCenterAtY(t, y0, wind);
-    const c1 = getThermalCenterAtY(t, y1, wind);
-    const ang = r * 1.57 + timeSec * 0.9;
-    const off = t.radius * 0.34;
-    const p0 = projectPoint(cam, { x: c0.x + Math.cos(ang) * off, y: y0, z: c0.z + Math.sin(ang) * off });
-    const p1 = projectPoint(cam, { x: c1.x + Math.cos(ang + 0.35) * off, y: y1, z: c1.z + Math.sin(ang + 0.35) * off });
-    if (!p0 || !p1) continue;
+  // 3. Upward chevron lift arrows inside the column (count & color indicate lift strength)
+  const arrowCount = tier.tier === 'booming' ? 4 : tier.tier === 'strong' ? 3 : 2;
+  ctx.strokeStyle = tier.arrowColor;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let a = 0; a < arrowCount; a++) {
+    const cycle = (timeSec * (0.34 + effStrength * 0.012) + a / arrowCount) % 1;
+    const y = t.baseY + (0.14 + cycle * 0.72) * t.height;
+    const c = getThermalCenterAtY(t, y, wind);
+    const ap = projectPoint(cam, { x: c.x, y, z: c.z });
+    if (!ap) continue;
     const fade = Math.sin(cycle * Math.PI);
-    ctx.strokeStyle = `rgba(255, 255, 252, ${(0.52 * fade).toFixed(3)})`;
-    ctx.lineWidth = clamp(p0.scale * 0.65, 1.2, 3.2);
+    const sz = clamp(ap.scale * (tier.tier === 'booming' ? 8.2 : 6.4), 4, 24);
+    ctx.globalAlpha = clamp(fade * 0.85, 0, 0.85);
+    ctx.lineWidth = clamp(ap.scale * 0.9, 1.5, 3.6);
     ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.lineTo(p1.x, p1.y);
+    ctx.moveTo(ap.x - sz, ap.y + sz * 0.55);
+    ctx.lineTo(ap.x, ap.y - sz * 0.45);
+    ctx.lineTo(ap.x + sz, ap.y + sz * 0.55);
     ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // 4. Compact thermal strength forecast badge on nearby/route columns for route planning
+  if (depth < 500 && (t.isRouteThermal || tier.tier !== 'light')) {
+    const topY = t.baseY + t.height * 0.76;
+    const tc = getThermalCenterAtY(t, topY, wind);
+    const tp = projectPoint(cam, { x: tc.x, y: topY, z: tc.z });
+    if (tp && tp.x > 64 && tp.x < cam.width - 64 && tp.y > 106 && tp.y < cam.height - 175) {
+      const tag = `▲ +${Math.round(effStrength)} m/s`;
+      ctx.font = '800 11px system-ui, -apple-system, sans-serif';
+      const tw = ctx.measureText(tag).width + 14;
+      ctx.fillStyle = tier.badgeBg;
+      ctx.strokeStyle = tier.badgeBorder;
+      ctx.lineWidth = 1.2;
+      roundRectPath(ctx, tp.x - tw * 0.5, tp.y - 10, tw, 19, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = tier.badgeInk;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tag, tp.x, tp.y);
+    }
   }
 
   ctx.restore();

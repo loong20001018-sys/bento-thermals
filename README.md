@@ -6,10 +6,13 @@ Pilot an origami delivery glider carrying a steaming lacquered bento box across 
 
 ## Content
 
-- **4 Districts:** Old Town Rooftops, River Market, Bathhouse Quarter, Hilltop Terrace
-- **12 Delivery Routes:** 3 handcrafted routes per district with vermilion delivery rings, par times, and rooftop runway finishes
-- **5 Paper-Plane Folds:** Origami Dart, Crane Glider, Bamboo Swift, Shoji Boxwing, and Imperial Phoenix (each with distinct glide, turn, stability, and soup-safety handling)
-- **4 Morning Wind Presets:** Calm Dawn, Morning Breeze, River Gusts, and Shifting Squall
+- **4 Districts & 16 Sub-Neighbourhoods:** Old Town Rooftops (Bento Kitchen Roof, Ramen Alley, Clocktower Eaves, Indigo Gable Row), River Market (South Stone Wharf, Fishmonger Arch, Willow Bridge Docks, Spice Arcade), Bathhouse Hill (Lower Steam Steps, Cedar Chimney Crown, Grand Onsen Ridge, Pine Shrine Cliff), and Lantern Quarter (Vermilion Eaves, Tea House Pagoda, Festival Kite Crest, Paper Craft Terrace)
+- **36 Delivery Routes:** 9 routes per district (12 handcrafted core routes + 24 district variants) with distinct bento menus, 5–8 vermilion rings scaled by district difficulty, physics-balanced & fold-adjusted par times, and rooftop runway finishes
+- **6 Delivery Contract Kinds:** Steaming Hot (Freshness >=80%), Zero-Spill Broth (Soup >=90%), Silk Touchdown (smooth runway landing), Express Rush (beat par by 10s), Steam Rider (>=8s thermal climb), and Clean Paper (zero kite/laundry snags), tracked live in the flight HUD
+- **16 Pilot Feats:** Unlockable delivery achievements tracked in local storage and awarded on the results screen
+- **5 Paper-Plane Folds:** Origami Dart, Crane Glider, Swallow Fold, Bento Barge, and Imperial Phoenix — each with genuinely distinct glide ratio (`13.5:1` to `26.0:1`), wind resistance (`68%` to `145%`), thermal climb (`-6%` to `+48%`), turn agility, and soup-spill shield
+- **4 Morning Wind Presets & Live Gust Forecast:** Calm Dawn, Morning Breeze, Steamy Gusts, and Golden Crosswind — scheduled directional wind gusts warn in the HUD before arrival, visibly lean rooftop flags and steam columns, and apply real crosswind roll shear and airspeed pulses
+- **Thermal Strength Forecast & Next-Ring Guidance:** Steam columns are color-coded (`Light`, `Strong`, `Booming`) with rising updraft chevron arrows and lift-rate badges (`▲ +14 m/s`), paired with a live HUD `LIFT` gauge, rotating next-ring bearing arrow + distance, and live contract status
 - **Zero External Assets:** Pure HTML5 Canvas 2D 3D-projected world, wooden hinoki delivery-tray cockpit dashboard with lit paper lantern lamps, and procedural WebAudio soundscape (starts only after user gesture)
 
 ## Controls

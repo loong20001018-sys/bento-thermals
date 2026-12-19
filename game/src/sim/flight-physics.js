@@ -33,6 +33,11 @@ export function createAircraftState(route, fold) {
     windX: 0,
     windZ: 0,
     windSpeed: 0,
+    gustIncoming: false,
+    gustActive: false,
+    gustEtaSec: 0,
+    gustPeakKmh: 0,
+    gustCardinal: 'NE',
 
     stalling: false,
     soupSpilling: false,
@@ -75,11 +80,16 @@ export function stepFlightPhysics(plane, controls, fold, weather, thermals, city
     if (plane.warningTimer === 0) plane.warningText = '';
   }
 
-  // Wind vector at current timestamp
+  // Wind vector at current timestamp (including real scheduled gust surge)
   const wind = getWindAtTime(weather, timeSec);
   plane.windX = wind.x;
   plane.windZ = wind.z;
   plane.windSpeed = wind.speed;
+  plane.gustIncoming = wind.gustIncoming;
+  plane.gustActive = wind.gustActive;
+  plane.gustEtaSec = wind.gustEtaSec;
+  plane.gustPeakKmh = wind.gustPeakKmh;
+  plane.gustCardinal = wind.gustCardinal;
 
   // If already rolled out on runway, gently slow to a stop
   if (plane.landed) {
@@ -151,11 +161,31 @@ export function stepFlightPhysics(plane, controls, fold, weather, thermals, city
   const cosPitch = Math.cos(plane.pitch);
   const sinPitch = Math.sin(plane.pitch);
   const baseGlideSink = (plane.speed / fold.glideRatio) * (1 + Math.abs(plane.roll) * 0.42);
-  const flareLift = plane.trim < 0 ? -plane.trim * 0.65 : 0;
+  const flareLift = plane.trim < 0 ? -plane.trim * (0.65 * fold.thermalGain) : 0;
   const stallSink = plane.stalling ? 4.8 : 0;
 
-  const vx = Math.sin(plane.yaw) * cosPitch * plane.speed + wind.x * (0.42 / fold.stability);
-  const vz = Math.cos(plane.yaw) * cosPitch * plane.speed + wind.z * (0.42 / fold.stability);
+  // Wind drift, gust crosswind roll shear, and headwind/tailwind speed pulse
+  const windRes = fold.windResistance || 1.0;
+  const windDriftFactor = (0.48 + wind.gustSurgeFactor * 0.24) / windRes;
+  const fwdX = Math.sin(plane.yaw);
+  const fwdZ = Math.cos(plane.yaw);
+  const rightX = Math.cos(plane.yaw);
+  const rightZ = -Math.sin(plane.yaw);
+
+  // Crosswind gust component pushes wings into a real bank shear; headwind/tailwind nudges airspeed
+  const gustCross = wind.gustSurgeX * rightX + wind.gustSurgeZ * rightZ;
+  const gustHead = wind.gustSurgeX * fwdX + wind.gustSurgeZ * fwdZ;
+  const gustRollNudge =
+    ((wind.gustStrength - 0.5) * (wind.speed * 0.014) * Math.sin(timeSec * 2.3) +
+      gustCross * 0.048) /
+    windRes;
+  plane.roll = clamp(plane.roll + gustRollNudge * dt, -PHYSICS.rollLimit, PHYSICS.rollLimit);
+  if (wind.gustSurgeFactor > 0.05) {
+    plane.speed = clamp(plane.speed + (gustHead * 0.22 / windRes) * dt, PHYSICS.minSpeed, PHYSICS.maxSpeed);
+  }
+
+  const vx = fwdX * cosPitch * plane.speed + wind.x * windDriftFactor;
+  const vz = fwdZ * cosPitch * plane.speed + wind.z * windDriftFactor;
   const vy = sinPitch * plane.speed - baseGlideSink + flareLift + plane.thermalLift - stallSink;
 
   plane.x += vx * dt;

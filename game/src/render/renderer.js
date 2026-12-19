@@ -69,8 +69,8 @@ export function renderFrame(ctx, width, height, state) {
   // 4. Indigo rooftop buildings, arched bridges, and water towers
   renderCityStructures(ctx, cam, city, weather);
 
-  // 5. Wind-leaned translucent steam thermal columns & rising particles
-  renderSteamThermals(ctx, cam, thermals, wind, timeSec);
+  // 5. Wind-leaned translucent steam thermal columns & rising lift-forecast particles
+  renderSteamThermals(ctx, cam, thermals, wind, weather, timeSec);
 
   // 6. Wind flags, rooftop laundry lines, morning kites, and scattering pigeons
   renderCityLifeAndHazards(ctx, cam, city, wind, timeSec);
@@ -88,6 +88,8 @@ export function renderFrame(ctx, width, height, state) {
       plane,
       mission,
       fold,
+      weather,
+      wind,
       thermals,
       target,
       shotName,

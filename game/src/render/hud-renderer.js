@@ -15,25 +15,32 @@ import {
   wrapAngle,
 } from '../math3d.js';
 import { getRiverCenterX } from '../world/terrain.js';
+import { findNearestThermalForecast, getThermalTier } from '../world/thermals.js';
+import { getLiveContractStatus } from '../sim/mission-state.js';
 
 export function renderHud(ctx, cam, state) {
   const { width, height } = cam;
-  const { plane, mission, fold, thermals, target, shotName, timeSec } = state;
+  const { plane, mission, fold, weather, wind, thermals, target, shotName, timeSec } = state;
 
   ctx.save();
 
-  // 1. Top-Left Primary Telemetry Panel: ALT / SPD / HDG + FRESHNESS + SOUP
-  drawTelemetryPanel(ctx, plane);
+  // 1. Top-Left Primary Telemetry Panel: ALT / SPD / HDG + FRESHNESS + SOUP + THERMAL LIFT
+  const nearThermal = weather && wind ? findNearestThermalForecast(thermals, plane, wind, weather) : null;
+  drawTelemetryPanel(ctx, plane, nearThermal);
 
-  // 2. Top-Right Minimap + Route/Fold badge
-  drawMinimap(ctx, width - 168, 16, 150, 150, plane, mission, thermals, target);
+  // 2. Top-Right Minimap + Live Wind Gust Forecast pill
+  drawMinimap(ctx, width - 168, 16, 150, 150, plane, mission, thermals, weather, target);
+  if (wind) {
+    drawWindGustBadge(ctx, width - 168, 200, 150, wind, timeSec);
+  }
 
-  // 3. Top-Center Banner (Cover title plaque OR active route & next-ring guidance bar)
+  // 3. Top-Center Banner (Cover title plaque OR active route, next-ring bearing & live contract status)
+  const contractStatus = getLiveContractStatus(mission, plane, fold);
   if (shotName === 'cover') {
     drawCoverTitleBanner(ctx, width);
-    drawCompactCourseStrip(ctx, width * 0.5, 92, mission, target, plane);
+    drawCompactCourseStrip(ctx, width * 0.5, 88, mission, target, plane, contractStatus);
   } else {
-    drawCourseHeader(ctx, width * 0.5, 16, mission, fold, target, plane);
+    drawCourseHeader(ctx, width * 0.5, 16, mission, fold, target, plane, contractStatus);
   }
 
   // 4. Off-screen or edge-guided Next-Ring Arrow if target is outside central frame
@@ -47,11 +54,11 @@ export function renderHud(ctx, cam, state) {
   ctx.restore();
 }
 
-function drawTelemetryPanel(ctx, plane) {
+function drawTelemetryPanel(ctx, plane, nearThermal) {
   const x = 16;
   const y = 16;
-  const w = 292;
-  const h = 152;
+  const w = 296;
+  const h = 196;
 
   ctx.fillStyle = PALETTE.hudPanel;
   roundRect(ctx, x, y, w, h, 12);
@@ -113,9 +120,9 @@ function drawTelemetryPanel(ctx, plane) {
   drawMeterBar(
     ctx,
     x + 14,
-    y + 84,
+    y + 82,
     w - 28,
-    24,
+    22,
     'FRESHNESS',
     plane.freshness,
     plane.freshness > 40 ? '#f7b248' : '#ff5a3c',
@@ -126,14 +133,68 @@ function drawTelemetryPanel(ctx, plane) {
   drawMeterBar(
     ctx,
     x + 14,
-    y + 116,
+    y + 110,
     w - 28,
-    24,
+    22,
     'SOUP',
     plane.soup,
     plane.soupSpilling || plane.soup < 35 ? '#ff5238' : '#5ee39a',
     plane.soupSpilling ? 'SPILL!' : '',
   );
+
+  // THERMAL LIFT indicator & nearby steam column forecast
+  drawLiftIndicator(ctx, x + 14, y + 140, w - 28, plane, nearThermal);
+}
+
+function drawLiftIndicator(ctx, x, y, w, plane, nearThermal) {
+  const lift = plane.thermalLift || 0;
+  const vsi = plane.vsi || 0;
+  const isClimbing = lift > 0.4 || vsi > 0.4;
+  const barPct = clamp((lift / 16) * 100, 0, 100);
+  const barColor =
+    lift >= 10 ? '#ffd166' : lift >= 4 ? '#6ef0a8' : vsi >= 0 ? '#9be8ff' : '#d89b6a';
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = '800 12px system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = isClimbing ? '#9cf5c2' : '#f5e4c6';
+  ctx.fillText('LIFT', x, y + 10);
+
+  const barX = x + 88;
+  const barW = w - 148;
+  const barY = y + 4;
+  const barH = 12;
+
+  ctx.fillStyle = 'rgba(255, 248, 232, 0.14)';
+  roundRect(ctx, barX, barY, barW, barH, 5);
+  ctx.fill();
+
+  if (barPct > 2) {
+    ctx.fillStyle = barColor;
+    roundRect(ctx, barX, barY, (barW * barPct) / 100, barH, 5);
+    ctx.fill();
+  }
+
+  ctx.textAlign = 'right';
+  ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = isClimbing ? '#8ef5be' : '#f2c89c';
+  const sign = vsi >= 0 ? '+' : '';
+  ctx.fillText(`${sign}${vsi.toFixed(1)}m/s`, x + w, y + 10);
+
+  // Compact Thermal Forecast line underneath for climb planning
+  ctx.textAlign = 'left';
+  ctx.font = '700 10.5px system-ui, -apple-system, sans-serif';
+  if (nearThermal) {
+    ctx.fillStyle = nearThermal.tier.arrowColor;
+    ctx.fillText(
+      `▲ FORECAST: ${nearThermal.tier.label} +${Math.round(nearThermal.strength)}m/s (${nearThermal.dist}m)`,
+      x,
+      y + 34,
+    );
+  } else {
+    ctx.fillStyle = '#c8b69c';
+    ctx.fillText('▲ FORECAST: SCANNING STEAM COLUMNS', x, y + 34);
+  }
 }
 
 function drawMeterBar(ctx, x, y, w, h, label, valuePct, barColor, badge) {
@@ -216,60 +277,169 @@ function drawCoverTitleBanner(ctx, width) {
 
   ctx.font = '700 12px system-ui, -apple-system, sans-serif';
   ctx.fillStyle = '#ffd078';
-  ctx.fillText('STEAM THERMAL PAPER-PLANE DELIVERY • 12 ROUTES • 5 FOLDS', x + 68, y + 50);
+  ctx.fillText('STEAM THERMAL DELIVERY • 36 ROUTES • 16 FEATS • 5 FOLDS', x + 68, y + 50);
 }
 
-function drawCompactCourseStrip(ctx, cx, y, mission, target, plane) {
+function drawCompactCourseStrip(ctx, cx, y, mission, target, plane, contractStatus) {
   const dist = target ? Math.round(Math.hypot(target.x - plane.x, target.z - plane.z)) : 0;
-  const text = `${mission.route.name.toUpperCase()}  •  RING ${mission.ringsCleared + 1}/${mission.totalRings}  •  ${dist}m AHEAD  •  SCORE ${mission.ringScore}`;
-  ctx.font = '700 12px system-ui, -apple-system, sans-serif';
-  const tw = ctx.measureText(text).width + 26;
-  ctx.fillStyle = 'rgba(24, 18, 16, 0.74)';
-  roundRect(ctx, cx - tw * 0.5, y, tw, 24, 8);
+  const targetYaw = target ? Math.atan2(target.x - plane.x, target.z - plane.z) : plane.yaw;
+  const relYaw = wrapAngle(targetYaw - plane.yaw);
+  const cTag = contractStatus ? `  •  ${contractStatus.text}` : '';
+  const text = `RING ${mission.ringsCleared + 1}/${mission.totalRings}  •  ${dist}m${cTag}  •  SCORE ${mission.ringScore}`;
+
+  ctx.font = '800 12px system-ui, -apple-system, sans-serif';
+  const tw = ctx.measureText(text).width + 52;
+  const x = cx - tw * 0.5;
+
+  ctx.fillStyle = 'rgba(24, 18, 16, 0.78)';
+  roundRect(ctx, x, y, tw, 26, 8);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 212, 130, 0.42)';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(255, 212, 130, 0.48)';
+  ctx.lineWidth = 1.3;
   ctx.stroke();
 
+  // Always-visible mini bearing arrow pointing toward next delivery ring
+  drawBearingChevron(ctx, x + 18, y + 13, relYaw, 7, '#ff784f');
+
   ctx.fillStyle = '#fff3d6';
-  ctx.textAlign = 'center';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, cx, y + 12);
+  ctx.fillText(text, x + 32, y + 13);
 }
 
-function drawCourseHeader(ctx, cx, y, mission, fold, target, plane) {
-  const w = 390;
-  const h = 62;
+function drawCourseHeader(ctx, cx, y, mission, fold, target, plane, contractStatus) {
+  const w = 448;
+  const h = 76;
   const x = Math.round(cx - w * 0.5);
 
   ctx.fillStyle = PALETTE.hudPanel;
   roundRect(ctx, x, y, w, h, 12);
   ctx.fill();
   ctx.strokeStyle = PALETTE.hudBorder;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Left circular bearing compass indicator pointing straight to the next delivery ring
+  const targetYaw = target ? Math.atan2(target.x - plane.x, target.z - plane.z) : plane.yaw;
+  const relYaw = wrapAngle(targetYaw - plane.yaw);
+  const dist = target ? Math.round(Math.hypot(target.x - plane.x, target.z - plane.z)) : 0;
+  const dy = target ? target.y - plane.y : 0;
+  const altTag = dy > 14 ? '▲' : dy < -14 ? '▼' : '•';
+
+  const dialX = x + 34;
+  const dialY = y + h * 0.5;
+  ctx.fillStyle = 'rgba(255, 245, 224, 0.08)';
+  ctx.beginPath();
+  ctx.arc(dialX, dialY, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 134, 92, 0.65)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  const objective = mission.awaitingRunwayLanding
-    ? 'LAND ON BENTO KITCHEN RUNWAY'
-    : `RING ${Math.min(mission.ringsCleared + 1, mission.totalRings)} / ${mission.totalRings}  •  ${target ? target.label.toUpperCase() : ''}`;
+  drawBearingChevron(ctx, dialX, dialY, relYaw, 11, '#ff724c');
 
-  ctx.textAlign = 'center';
+  // Objective line + distance
+  const textX = x + 68;
+  const objective = mission.awaitingRunwayLanding
+    ? `LAND RUNWAY  •  ${dist}m ${altTag}`
+    : `RING ${Math.min(mission.ringsCleared + 1, mission.totalRings)}/${mission.totalRings}  •  ${dist}m ${altTag}  •  ${target ? target.label.toUpperCase() : ''}`;
+
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.font = '800 13px system-ui, -apple-system, sans-serif';
   ctx.fillStyle = mission.awaitingRunwayLanding ? '#65e8a0' : '#ff9868';
-  ctx.fillText(objective, cx, y + 9);
+  ctx.fillText(objective, textX, y + 10);
 
+  // Score + Timer + Fold
   const mins = Math.floor(mission.elapsed / 60);
   const secs = (mission.elapsed % 60).toFixed(1).padStart(4, '0');
-  const dist = target ? Math.round(Math.hypot(target.x - plane.x, target.z - plane.z)) : 0;
-
-  ctx.font = '800 16px system-ui, -apple-system, sans-serif';
+  ctx.font = '800 15px system-ui, -apple-system, sans-serif';
   ctx.fillStyle = '#fff7e6';
-  ctx.fillText(
-    `SCORE ${mission.ringScore}   •   ${mins}:${secs}   •   ${dist}m   •   ${fold.stampLabel}`,
-    cx,
-    y + 32,
+  ctx.fillText(`SCORE ${mission.ringScore}  •  ${mins}:${secs}  •  ${fold.stampLabel}`, textX, y + 30);
+
+  // Live Delivery Contract Condition Status line
+  if (contractStatus) {
+    const col =
+      contractStatus.status === 'ok'
+        ? '#7af0ad'
+        : contractStatus.status === 'warn'
+          ? '#ffd56e'
+          : '#ff7058';
+    const mark = contractStatus.status === 'ok' ? '✓' : contractStatus.status === 'warn' ? '!' : '✕';
+    ctx.font = '800 11.5px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = col;
+    ctx.fillText(`CONTRACT: ${contractStatus.text} ${mark}`, textX, y + 53);
+  }
+}
+
+function drawBearingChevron(ctx, cx, cy, relYaw, size, color) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(relYaw);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, -size);
+  ctx.lineTo(size * 0.72, size * 0.75);
+  ctx.lineTo(0, size * 0.32);
+  ctx.lineTo(-size * 0.72, size * 0.75);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawWindGustBadge(ctx, x, y, w, wind, timeSec) {
+  const isActive = wind.gustActive;
+  const isIncoming = wind.gustIncoming;
+  const pulse = isActive || isIncoming ? 0.84 + 0.16 * Math.sin(timeSec * 10) : 1;
+
+  let bg = 'rgba(24, 18, 16, 0.74)';
+  let border = 'rgba(255, 212, 130, 0.35)';
+  let ink = '#e8d8bc';
+  let line1 = `WIND ${Math.round(wind.speed * 3.6)} km/h ${wind.cardinal}`;
+  let line2 = 'STEADY BREEZE';
+
+  if (isActive) {
+    bg = `rgba(128, 38, 18, ${(0.88 * pulse).toFixed(2)})`;
+    border = '#ff7b54';
+    ink = '#fff4d8';
+    line1 = `GUST ACTIVE! ${wind.gustCardinal}`;
+    line2 = `SURGE ${Math.round(wind.speed * 3.6)} km/h`;
+  } else if (isIncoming) {
+    bg = `rgba(98, 56, 14, ${(0.86 * pulse).toFixed(2)})`;
+    border = '#ffd166';
+    ink = '#fff3cc';
+    line1 = `GUST IN ${wind.gustEtaSec.toFixed(1)}s`;
+    line2 = `${wind.gustPeakKmh} km/h ${wind.gustCardinal}`;
+  }
+
+  ctx.save();
+  ctx.fillStyle = bg;
+  roundRect(ctx, x, y, w, 38, 8);
+  ctx.fill();
+  ctx.strokeStyle = border;
+  ctx.lineWidth = isActive || isIncoming ? 1.8 : 1.1;
+  ctx.stroke();
+
+  // Directional wind arrow on left side of badge
+  drawBearingChevron(
+    ctx,
+    x + 17,
+    y + 19,
+    isIncoming || isActive ? wind.gustAngle : wind.angle,
+    7.5,
+    isActive ? '#ff8b66' : isIncoming ? '#ffd166' : '#9ad8f0',
   );
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = '800 11px system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = ink;
+  ctx.fillText(line1, x + 31, y + 6);
+
+  ctx.font = '700 10px system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = isActive ? '#ffc2a8' : isIncoming ? '#ffe394' : '#cbb99e';
+  ctx.fillText(line2, x + 31, y + 21);
+  ctx.restore();
 }
 
 function drawNextRingArrow(ctx, cam, plane, target) {
@@ -328,7 +498,7 @@ function drawNextRingArrow(ctx, cam, plane, target) {
   ctx.restore();
 }
 
-function drawMinimap(ctx, x, y, w, h, plane, mission, thermals, target) {
+function drawMinimap(ctx, x, y, w, h, plane, mission, thermals, weather, target) {
   ctx.save();
   ctx.fillStyle = PALETTE.hudPanel;
   roundRect(ctx, x, y, w, h, 12);
@@ -385,17 +555,24 @@ function drawMinimap(ctx, x, y, w, h, plane, mission, thermals, target) {
   ctx.lineTo(rwEnd.mx, rwEnd.my);
   ctx.stroke();
 
-  // Steam thermal columns as glowing translucent white circles
+  // Steam thermal columns color-coded by lift forecast tier
+  const tMult = weather?.thermalMult || 1.0;
   for (let i = 0; i < thermals.length; i++) {
     const t = thermals[i];
     const tp = toMap(t.x, t.z);
     if (tp.mx < x || tp.mx > x + w || tp.my < y || tp.my > y + h) continue;
-    ctx.fillStyle = 'rgba(255, 252, 240, 0.32)';
+    const tier = getThermalTier(t.strength * tMult);
+    ctx.fillStyle =
+      tier.tier === 'booming'
+        ? 'rgba(255, 209, 102, 0.48)'
+        : tier.tier === 'strong'
+          ? 'rgba(142, 245, 190, 0.38)'
+          : 'rgba(255, 252, 240, 0.28)';
     ctx.beginPath();
-    ctx.arc(tp.mx, tp.my, 4.5, 0, Math.PI * 2);
+    ctx.arc(tp.mx, tp.my, tier.tier === 'booming' ? 5.2 : 4.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 252, 240, 0.72)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = tier.arrowColor;
+    ctx.lineWidth = 1.1;
     ctx.stroke();
   }
 
@@ -496,7 +673,7 @@ function drawStatusAlerts(ctx, width, plane, mission, shotName, timeSec) {
   ctx.font = '800 13px system-ui, -apple-system, sans-serif';
   const tw = ctx.measureText(text).width + 32;
   const cx = width * 0.5;
-  const y = shotName === 'cover' ? 124 : 92;
+  const y = shotName === 'cover' ? 124 : 102;
 
   ctx.fillStyle = bg;
   roundRect(ctx, cx - tw * 0.5, y, tw, 30, 8);

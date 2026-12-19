@@ -11,6 +11,7 @@ import { buildActiveThermals, updatePigeons } from './world/thermals.js';
 import { createAircraftState, stepFlightPhysics } from './sim/flight-physics.js';
 import {
   createMissionState,
+  evaluateDeliveryFeats,
   loadProgress,
   saveProgress,
   updateMissionState,
@@ -248,7 +249,7 @@ function bootGame() {
 
       if (events.hazardHit) sound.playHazardBump();
 
-      const mRes = updateMissionState(state.mission, state.plane, events, dt);
+      const mRes = updateMissionState(state.mission, state.plane, events, dt, state.fold);
       if (mRes.ringCaptured) {
         sound.playRingChime(state.mission.ringsCleared - 1);
       }
@@ -259,6 +260,7 @@ function bootGame() {
           if (!state.progress.completedRoutes.includes(state.route.id)) {
             state.progress.completedRoutes.push(state.route.id);
           }
+          evaluateDeliveryFeats(state.mission, state.plane, state.fold, state.weather, state.progress);
           const score = state.mission.breakdown.total;
           const prevBest = state.progress.bestScores[state.route.id] || 0;
           if (score > prevBest) state.progress.bestScores[state.route.id] = score;

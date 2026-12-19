@@ -157,7 +157,7 @@ export function buildShotScene(shotName, city) {
       thermals,
       plane,
       mission,
-      timeSec: 28.6,
+      timeSec: 25.0,
       cameraMode: 'chase',
     };
   }
@@ -195,7 +195,11 @@ export function buildShotScene(shotName, city) {
     mission.ringScore = 2460;
     mission.thermalSeconds = 16;
     mission.completed = true;
-    mission.breakdown = buildScoreBreakdown(mission, plane, true);
+    mission.breakdown = buildScoreBreakdown(mission, plane, true, fold);
+    mission.breakdown.newlyUnlockedFeats = [
+      { id: 's-rank-chef', name: 'Michelin Origami' },
+      { id: 'silk-runway', name: 'Feather Touchdown' },
+    ];
 
     return {
       mode: 'results',

@@ -220,11 +220,19 @@ body {
   font-weight: 700;
 }
 
-.route-list,
+.route-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
 .fold-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .route-card {
@@ -270,6 +278,12 @@ body {
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 800;
+}
+
+.pill-contract {
+  background: rgba(112, 206, 255, 0.2);
+  color: #a8e4ff;
+  border: 1px solid rgba(130, 214, 255, 0.35);
 }
 
 .pill-easy {
@@ -349,27 +363,65 @@ body {
   flex-shrink: 0;
 }
 
+.fold-title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.fold-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .fold-name {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 800;
 }
 
+.fold-spec {
+  font-size: 10px;
+  font-weight: 800;
+  color: #ffd36e;
+  background: rgba(255, 208, 110, 0.14);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
 .fold-sub {
-  font-size: 10.8px;
-  color: #d6c4a8;
-  line-height: 1.25;
-}
-
-.fold-bars {
-  display: flex;
-  gap: 12px;
-  margin-top: 5px;
   font-size: 10.5px;
-  color: #c9b595;
+  color: #d6c4a8;
+  line-height: 1.2;
 }
 
-.fold-bars b {
-  color: #ffe298;
+.fold-meters {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+  margin-top: 5px;
+}
+
+.f-meter span {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #e4d1b3;
+  margin-bottom: 2px;
+}
+
+.f-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 245, 224, 0.14);
+  overflow: hidden;
+}
+
+.f-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ee6a44 0%, #ffd36e 100%);
 }
 
 .weather-label {
@@ -580,6 +632,39 @@ body {
 .res-total strong {
   color: #7af0ad;
   font-size: 20px;
+}
+
+.res-contract-met strong {
+  color: #7af0ad;
+}
+
+.feats-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: -4px 0 14px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 244, 218, 0.08);
+  border: 1px solid rgba(255, 212, 130, 0.28);
+}
+
+.feats-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #f3c879;
+}
+
+.feat-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(232, 69, 44, 0.28);
+  border: 1px solid #ff8c66;
+  color: #fff6e0;
+  font-size: 11.5px;
+  font-weight: 800;
 }
 
 .results-actions {
