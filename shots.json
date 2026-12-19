@@ -1,0 +1,26 @@
+{
+  "width": 1280,
+  "height": 800,
+  "shots": [
+    {
+      "name": "01-cover.png",
+      "url": "index.html?shot=cover",
+      "description": "Hero golden-morning flight over Old Town rooftops with BENTO THERMALS banner, paper plane, vermilion delivery ring ahead, steam thermals, and wooden tray dashboard."
+    },
+    {
+      "name": "02-course.png",
+      "url": "index.html?shot=course",
+      "description": "Mid-course soaring over the winding river bridge and bathhouse steam thermals in the Crane Glider fold."
+    },
+    {
+      "name": "03-menu.png",
+      "url": "index.html?shot=menu",
+      "description": "Title and mission selection menu displaying all 4 districts, 12 delivery routes, 5 paper-plane folds, and 4 morning wind presets."
+    },
+    {
+      "name": "04-results.png",
+      "url": "index.html?shot=results",
+      "description": "Delivery completion scorecard and grade seal over the sunlit Bento Kitchen rooftop runway approach."
+    }
+  ]
+}
